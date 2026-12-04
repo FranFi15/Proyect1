@@ -1398,7 +1398,7 @@ const ManageClassesScreen = () => {
                                                         <Text style={styles.rosterName} numberOfLines={1}>
                                                             {user.nombre} {user.apellido}
                                                         </Text>
-                                                        {!!user.trialEnrollmentUsedAt && (
+                                                        {(user.isTrialOnly === true || (!!user.trialEnrollmentUsedAt && user.isTrialOnly !== false)) && (
                                                             <View style={styles.trialBadge}>
                                                                 <Text style={styles.trialBadgeText}>Prueba</Text>
                                                             </View>

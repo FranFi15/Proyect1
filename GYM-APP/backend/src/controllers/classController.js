@@ -281,7 +281,7 @@ const getClassById = asyncHandler(async (req, res) => {
     const { Clase } = getModels(req.gymDBConnection);
     const classItem = await Clase.findById(req.params.id)
         .populate('tipoClase', 'nombre')
-        .populate('usuariosInscritos', 'nombre apellido dni fechaNacimiento sexo numeroTelefono telefonoEmergencia obraSocial trialEnrollmentUsedAt')
+        .populate('usuariosInscritos', 'nombre apellido dni fechaNacimiento sexo numeroTelefono telefonoEmergencia obraSocial trialEnrollmentUsedAt isTrialOnly')
         .populate('profesores', 'nombre apellido')
         .populate('profesor', 'nombre apellido')
         .populate('sucursal', 'nombre direccion');
@@ -1583,7 +1583,7 @@ const getClassStudents = asyncHandler(async (req, res) => {
     const classItem = await Clase.findById(classId)
         .populate({
             path: 'usuariosInscritos',
-            select: 'nombre apellido dni email numeroTelefono fechaNacimiento telefonoEmergencia obraSocial ordenMedicaRequerida ordenMedicaEntregada ordenMedicaUrl fotoPerfil trialEnrollmentUsedAt',
+            select: 'nombre apellido dni email numeroTelefono fechaNacimiento telefonoEmergencia obraSocial ordenMedicaRequerida ordenMedicaEntregada ordenMedicaUrl fotoPerfil trialEnrollmentUsedAt isTrialOnly',
         })
         .select('profesores profesor usuariosInscritos'); 
 
