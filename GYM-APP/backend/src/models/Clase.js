@@ -30,6 +30,11 @@ const classSchema = new mongoose.Schema({
         type: Boolean,
         default: true,
     },
+    /** When true, only admins can enroll/unenroll clients in this class; clients cannot self-enroll or self-unenroll. */
+    soloInscripcionAdmin: {
+        type: Boolean,
+        default: false,
+    },
     profesor: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User',

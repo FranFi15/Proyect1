@@ -3,7 +3,7 @@ import moment from 'moment-timezone';
 import mongoose from 'mongoose';
 import getModels from '../utils/getModels.js';
 import { fulfillApprovedPayment, resolveTicketCart } from '../services/paymentFulfillment.js';
-import { enrollUserInFixedPlan } from '../services/fixedPlanEnrollment.js';
+import { enrollUserInFixedPlan, findClassesForFixedPlan } from '../services/fixedPlanEnrollment.js';
 import { decrementStoreItemStock, generateOrderCode } from '../services/storeFulfillment.js';
 import { sendSingleNotification } from './notificationController.js';
 
@@ -593,13 +593,19 @@ const createCajaSale = asyncHandler(async (req, res) => {
             const {
                 tipoClaseId,
                 diasDeSemana,
+                horariosPorDia,
                 fechaInicio,
                 fechaFin,
                 horaInicio,
                 horaFin,
                 name,
             } = customItem;
-            if (!tipoClaseId || !Array.isArray(diasDeSemana) || diasDeSemana.length === 0 || !fechaInicio || !horaInicio) {
+            const hasPerDay = Array.isArray(horariosPorDia) && horariosPorDia.length > 0;
+            if (
+                !tipoClaseId ||
+                !fechaInicio ||
+                (!hasPerDay && (!Array.isArray(diasDeSemana) || diasDeSemana.length === 0 || !horaInicio))
+            ) {
                 res.status(400);
                 throw new Error('Completá tipo, días, fechas y horario del plan fijo.');
             }
@@ -610,15 +616,19 @@ const createCajaSale = asyncHandler(async (req, res) => {
             }
             horarioFijoPayload = {
                 tipoClaseId,
-                diasDeSemana,
+                diasDeSemana: hasPerDay ? horariosPorDia.map((h) => h.dia) : diasDeSemana,
+                horariosPorDia: hasPerDay ? horariosPorDia : undefined,
                 fechaInicio,
                 fechaFin: fechaFin || fechaInicio,
-                horaInicio,
-                horaFin: horaFin || horaInicio,
+                horaInicio: hasPerDay ? horariosPorDia[0].horaInicio : horaInicio,
+                horaFin: hasPerDay ? (horariosPorDia[0].horaFin || horariosPorDia[0].horaInicio) : (horaFin || horaInicio),
             };
+            const defaultName = hasPerDay
+                ? `Horario fijo ${tipo.nombre} (${horariosPorDia.map((h) => `${h.dia.substring(0, 3)} ${h.horaInicio}`).join(', ')})`
+                : `Horario fijo ${tipo.nombre} ${horaInicio}`;
             cart.push({
                 pkg: {
-                    name: name?.trim() || `Horario fijo ${tipo.nombre} ${horaInicio}`,
+                    name: name?.trim() || defaultName,
                     price: listPrice,
                     isPaseLibre: false,
                     isMembresia: false,
@@ -731,16 +741,24 @@ const createCajaSale = asyncHandler(async (req, res) => {
     }
 
     if (horarioFijoPayload) {
-        const probe = await Clase.find({
-            tipoClase: horarioFijoPayload.tipoClaseId,
-            diaDeSemana: { $in: horarioFijoPayload.diasDeSemana },
-            horaInicio: horarioFijoPayload.horaInicio,
-            fecha: {
-                $gte: new Date(`${horarioFijoPayload.fechaInicio}T00:00:00Z`),
-                $lte: new Date(`${horarioFijoPayload.fechaFin}T23:59:59Z`),
-            },
-            estado: 'activa',
-        }).select('usuariosInscritos capacidad');
+        const probe = horarioFijoPayload.horariosPorDia?.length
+            ? await findClassesForFixedPlan({
+                Clase,
+                tipoClaseId: horarioFijoPayload.tipoClaseId,
+                horariosPorDia: horarioFijoPayload.horariosPorDia,
+                fechaInicio: horarioFijoPayload.fechaInicio,
+                fechaFin: horarioFijoPayload.fechaFin,
+            })
+            : await Clase.find({
+                tipoClase: horarioFijoPayload.tipoClaseId,
+                diaDeSemana: { $in: horarioFijoPayload.diasDeSemana },
+                horaInicio: horarioFijoPayload.horaInicio,
+                fecha: {
+                    $gte: new Date(`${horarioFijoPayload.fechaInicio}T00:00:00Z`),
+                    $lte: new Date(`${horarioFijoPayload.fechaFin}T23:59:59Z`),
+                },
+                estado: 'activa',
+            }).select('usuariosInscritos capacidad');
         if (probe.length === 0) {
             res.status(404);
             throw new Error('No se encontraron turnos activos que coincidan con los criterios del plan.');

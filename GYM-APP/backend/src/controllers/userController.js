@@ -578,7 +578,7 @@ const triggerMonthlyPaymentNotifications = async (req, res) => {
 
 const subscribeUserToPlan = asyncHandler(async (req, res) => {
     const { Clase, User, TipoClase, Notification } = getModels(req.gymDBConnection);
-    const { tipoClaseId, diasDeSemana, fechaInicio, horaInicio, horaFin } = req.body;
+    const { tipoClaseId, diasDeSemana, horariosPorDia, fechaInicio, horaInicio, horaFin } = req.body;
     let { fechaFin } = req.body;
     const userId = req.params.id;
 
@@ -586,7 +586,8 @@ const subscribeUserToPlan = asyncHandler(async (req, res) => {
         fechaFin = fechaInicio;
     }
 
-    if (!tipoClaseId || !diasDeSemana || !fechaInicio || !horaInicio) {
+    const hasPerDay = Array.isArray(horariosPorDia) && horariosPorDia.length > 0;
+    if (!tipoClaseId || !fechaInicio || (!hasPerDay && (!diasDeSemana || !horaInicio))) {
         res.status(400);
         throw new Error('Faltan datos para la inscripción al plan.');
     }
@@ -603,6 +604,7 @@ const subscribeUserToPlan = asyncHandler(async (req, res) => {
             user,
             tipoClaseId,
             diasDeSemana,
+            horariosPorDia,
             fechaInicio,
             fechaFin,
             horaInicio,

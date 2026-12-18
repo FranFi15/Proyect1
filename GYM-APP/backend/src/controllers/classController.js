@@ -70,11 +70,12 @@ const resolveSucursalId = (value) => {
 const createClass = asyncHandler(async (req, res) => {
     await ensureDefaultSucursal(req.gymDBConnection);
     const { Clase, TipoClase, Sucursal } = getModels(req.gymDBConnection);
-    const { nombre, tipoClase: tipoClaseId, profesores, profesor, capacidad, tipoInscripcion, fecha, horaInicio, horaFin, fechaInicio, fechaFin, diaDeSemana, sucursal, permiteUsuariosPrueba } = req.body;
+    const { nombre, tipoClase: tipoClaseId, profesores, profesor, capacidad, tipoInscripcion, fecha, horaInicio, horaFin, fechaInicio, fechaFin, diaDeSemana, sucursal, permiteUsuariosPrueba, soloInscripcionAdmin } = req.body;
     // Default ON when omitted (legacy open-trial behavior). Explicit false turns it off.
     const permitePrueba = permiteUsuariosPrueba === undefined || permiteUsuariosPrueba === null || permiteUsuariosPrueba === ''
         ? true
         : !(permiteUsuariosPrueba === false || permiteUsuariosPrueba === 'false' || permiteUsuariosPrueba === 0 || permiteUsuariosPrueba === '0');
+    const soloAdmin = soloInscripcionAdmin === true || soloInscripcionAdmin === 'true' || soloInscripcionAdmin === 1 || soloInscripcionAdmin === '1';
     
     if (!tipoClaseId) {
         res.status(400);
@@ -149,6 +150,7 @@ const createClass = asyncHandler(async (req, res) => {
                     profesor: profesoresIds[0], 
                     capacidad: capacidadNum,
                     permiteUsuariosPrueba: permitePrueba,
+                    soloInscripcionAdmin: soloAdmin,
                     horaInicio, 
                     horaFin, 
                     fecha: dateInstance, 
@@ -179,6 +181,7 @@ const createClass = asyncHandler(async (req, res) => {
             profesor: profesoresIds[0], 
             capacidad: capacidadNum,
             permiteUsuariosPrueba: permitePrueba,
+            soloInscripcionAdmin: soloAdmin,
             horaInicio, 
             horaFin, 
             fecha: safeDate, 
@@ -332,6 +335,10 @@ const updateClass = asyncHandler(async (req, res) => {
     if (Object.prototype.hasOwnProperty.call(req.body, 'permiteUsuariosPrueba')) {
         const v = req.body.permiteUsuariosPrueba;
         classItem.permiteUsuariosPrueba = !(v === false || v === 'false' || v === 0 || v === '0');
+    }
+    if (Object.prototype.hasOwnProperty.call(req.body, 'soloInscripcionAdmin')) {
+        const v = req.body.soloInscripcionAdmin;
+        classItem.soloInscripcionAdmin = (v === true || v === 'true' || v === 1 || v === '1');
     }
 
     if (Object.prototype.hasOwnProperty.call(req.body, 'sucursal')) {
@@ -550,6 +557,11 @@ const enrollUserInClass = asyncHandler(async (req, res) => {
         && !req.user.roles?.includes('admin')
         && !req.user.roles?.includes('profesor');
 
+    if (classItem.soloInscripcionAdmin && isClientSelfEnroll) {
+        res.status(403);
+        throw new Error('Este turno solo permite inscripciones realizadas por el administrador.');
+    }
+
     if (isClientSelfEnroll && enrollmentTimeLimitMinutes > 0 && classItem.fecha && classItem.horaInicio) {
         const dateStr = new Date(classItem.fecha).toISOString().substring(0, 10);
         const start = parseClassMoment(dateStr, classItem.horaInicio, tz);
@@ -738,6 +750,15 @@ const unenrollUserFromClass = asyncHandler(async (req, res) => {
         throw new Error('Turno o usuario no encontrados.');
     }
 
+    const isClientSelfUnenroll = req.user.roles?.includes('cliente')
+        && !req.user.roles?.includes('admin')
+        && !req.user.roles?.includes('profesor');
+
+    if (clase.soloInscripcionAdmin && isClientSelfUnenroll) {
+        res.status(403);
+        throw new Error('No podés anular la inscripción de este turno. Contactá al administrador.');
+    }
+
     const settings = await Settings.findById('main_settings');
     const cancellationTimeLimitMinutes = settings?.cancellationTimeLimitMinutes ?? 60;
 
@@ -880,6 +901,7 @@ const generateFutureFixedClasses = asyncHandler(async (req, res) => {
                     capacidad: pattern.capacidad,
                     // Missing flag = allowed (legacy); only explicit false blocks.
                     permiteUsuariosPrueba: pattern.permiteUsuariosPrueba !== false,
+                    soloInscripcionAdmin: pattern.soloInscripcionAdmin === true,
                     profesores: pattern.profesores,
                     fecha: dateAtNoon, 
                     horaInicio: pattern.horaInicio,
@@ -1075,6 +1097,10 @@ const bulkUpdateClasses = asyncHandler(async (req, res) => {
             const v = updates.permiteUsuariosPrueba;
             template.permiteUsuariosPrueba = !(v === false || v === 'false' || v === 0 || v === '0');
         }
+        if (updates.soloInscripcionAdmin !== undefined) {
+            const v = updates.soloInscripcionAdmin;
+            template.soloInscripcionAdmin = (v === true || v === 'true' || v === 1 || v === '1');
+        }
         if (Object.prototype.hasOwnProperty.call(updates, 'sucursal')) {
             template.sucursal = resolveSucursalId(updates.sucursal);
         } else {
@@ -1124,6 +1150,10 @@ const bulkUpdateClasses = asyncHandler(async (req, res) => {
     if (updates.permiteUsuariosPrueba !== undefined) {
         const v = updates.permiteUsuariosPrueba;
         updateData.$set.permiteUsuariosPrueba = !(v === false || v === 'false' || v === 0 || v === '0');
+    }
+    if (updates.soloInscripcionAdmin !== undefined) {
+        const v = updates.soloInscripcionAdmin;
+        updateData.$set.soloInscripcionAdmin = (v === true || v === 'true' || v === 1 || v === '1');
     }
     if (Object.prototype.hasOwnProperty.call(updates, 'sucursal')) {
         updateData.$set.sucursal = resolveSucursalId(updates.sucursal);
@@ -1310,6 +1340,7 @@ const bulkExtendClasses = asyncHandler(async (req, res) => {
             tipoInscripcion: lastInstance.tipoInscripcion,
             capacidad: lastInstance.capacidad,
             permiteUsuariosPrueba: lastInstance.permiteUsuariosPrueba !== false,
+            soloInscripcionAdmin: lastInstance.soloInscripcionAdmin === true,
             profesores: lastInstance.profesores,
             fecha: dateAtNoon, 
             horaInicio: lastInstance.horaInicio,
@@ -1443,7 +1474,7 @@ const reactivateClassesByDate = asyncHandler(async (req, res) => {
 
 const getAvailableSlotsForPlan = asyncHandler(async (req, res) => {
     const { Clase, TipoClase, User } = getModels(req.gymDBConnection);
-    const { tipoClaseId, diasDeSemana, fechaInicio } = req.query;
+    const { tipoClaseId, diasDeSemana, fechaInicio, groupByDay } = req.query;
     let { fechaFin } = req.query;
 
     if (!fechaFin) {
@@ -1454,7 +1485,62 @@ const getAvailableSlotsForPlan = asyncHandler(async (req, res) => {
         res.status(400);
         throw new Error('Faltan parámetros de búsqueda.');
     }
-    const diasArray = diasDeSemana.split(',');
+    const diasArray = diasDeSemana.split(',').map((d) => d.trim()).filter(Boolean);
+
+    if (groupByDay === 'true') {
+        const dayNames = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+        const classes = await Clase.find({
+            tipoClase: tipoClaseId,
+            fecha: {
+                $gte: new Date(`${fechaInicio}T00:00:00Z`),
+                $lte: new Date(`${fechaFin}T23:59:59Z`),
+            },
+            estado: 'activa',
+        })
+            .populate('tipoClase')
+            .populate('profesores', 'nombre apellido')
+            .populate('profesor', 'nombre apellido')
+            .lean();
+
+        const slotsByDay = {};
+        const seenByDay = {};
+        for (const day of diasArray) {
+            slotsByDay[day] = [];
+            seenByDay[day] = new Set();
+        }
+
+        for (const cls of classes) {
+            const clsDays = Array.isArray(cls.diaDeSemana) && cls.diaDeSemana.length > 0
+                ? cls.diaDeSemana
+                : (cls.fecha ? [dayNames[new Date(cls.fecha).getUTCDay()]] : []);
+
+            for (const day of clsDays) {
+                if (!slotsByDay[day]) continue;
+                const profIds = (cls.profesores || [])
+                    .map((p) => (p?._id || p || '').toString())
+                    .sort()
+                    .join('_');
+                const key = `${cls.nombre || ''}|${cls.horaInicio || ''}|${cls.horaFin || ''}|${profIds}`;
+                if (seenByDay[day].has(key)) continue;
+                seenByDay[day].add(key);
+                slotsByDay[day].push({
+                    dia: day,
+                    nombre: cls.nombre,
+                    horaInicio: cls.horaInicio,
+                    horaFin: cls.horaFin,
+                    tipoClase: cls.tipoClase,
+                    profesores: cls.profesores || [],
+                    profesor: cls.profesor || null,
+                });
+            }
+        }
+
+        for (const day of diasArray) {
+            slotsByDay[day].sort((a, b) => (a.horaInicio || '').localeCompare(b.horaInicio || ''));
+        }
+
+        return res.status(200).json({ slotsByDay });
+    }
 
     const availableSlots = await Clase.aggregate([
         {
