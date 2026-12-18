@@ -15,6 +15,7 @@ import { ThemedView } from '@/components/ThemedView';
 import { ThemedText } from '@/components/ThemedText';
 import { useAuth } from '../../contexts/AuthContext';
 import { Colors } from '@/constants/Colors';
+import RoleViewSwitcher from '../../components/RoleViewSwitcher';
 import { Ionicons, Octicons } from '@expo/vector-icons';
 import { format, parseISO, isValid } from 'date-fns';
 import es from 'date-fns/locale/es';
@@ -295,6 +296,12 @@ const ProfileScreen = () => {
                         <Octicons name="trash" size={20} color={'#ff4040ff'} />
                         <ThemedText style={[styles.menuButtonText, { color: '#ff4040ff' }]}>Eliminar mi Cuenta</ThemedText>
                     </TouchableOpacity>
+                    <RoleViewSwitcher
+                        buttonStyle={styles.menuButton}
+                        textStyle={styles.menuButtonText}
+                        iconColor={Colors[colorScheme].icon}
+                        accentColor={gymColor}
+                    />
                     <TouchableOpacity style={styles.menuButton} onPress={handleLogout}>
                         <Ionicons name="log-out" size={24} color={Colors[colorScheme].icon} />
                         <ThemedText style={[styles.menuButtonText]}>Cerrar Sesión</ThemedText>

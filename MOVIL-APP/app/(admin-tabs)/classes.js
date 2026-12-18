@@ -16,6 +16,7 @@ import {
     Modal,
     Keyboard,
     Switch,
+    Linking,
 } from 'react-native';
 import GymLogoSpinner from '@/components/GymLogoSpinner';
 import { useCachedFocusEffect } from '@/hooks/useCachedFocusEffect';
@@ -120,6 +121,7 @@ const ManageClassesScreen = () => {
         horaFin: '',
         capacidad: '10',
         permiteUsuariosPrueba: true,
+        soloInscripcionAdmin: false,
         profesores: [],
         tipoInscripcion: 'libre',
         diaDeSemana: [],
@@ -270,6 +272,7 @@ const ManageClassesScreen = () => {
             horaFin: classItem.horaFin,
             capacidad: classItem.capacidad.toString(),
             permiteUsuariosPrueba: classItem.permiteUsuariosPrueba !== false,
+            soloInscripcionAdmin: classItem.soloInscripcionAdmin === true,
             profesores: profesoresIds,
             tipoInscripcion: classItem.tipoInscripcion,
             diaDeSemana: classItem.diaDeSemana || [],
@@ -602,6 +605,7 @@ const ManageClassesScreen = () => {
                     horaFin: cls.horaFin,
                     capacidad: cls.capacidad,
                     permiteUsuariosPrueba: cls.permiteUsuariosPrueba !== false,
+                    soloInscripcionAdmin: cls.soloInscripcionAdmin === true,
                     profesor: cls.profesor,
                     profesores: cls.profesores,
                     sucursal: cls.sucursal || null,
@@ -612,6 +616,9 @@ const ManageClassesScreen = () => {
                 };
             } else if (cls.permiteUsuariosPrueba === false) {
                 acc[groupKey].permiteUsuariosPrueba = false;
+            }
+            if (cls.soloInscripcionAdmin === true) {
+                acc[groupKey].soloInscripcionAdmin = true;
             }
             if (Array.isArray(cls.diaDeSemana) && cls.diaDeSemana.length > 0) {
                 acc[groupKey].diasDeSemana.add(cls.diaDeSemana[0]);
@@ -736,6 +743,7 @@ const ManageClassesScreen = () => {
             horaFin: group.horaFin,
             capacidad: group.capacidad ? group.capacidad.toString() : '',
             permiteUsuariosPrueba: group.permiteUsuariosPrueba !== false,
+            soloInscripcionAdmin: group.soloInscripcionAdmin === true,
             diasDeSemana: [...(group.diasDeSemana || [])],
             sucursal: String(group.sucursal?._id || group.sucursal || (sucursales.length > 0 ? sucursales[0]._id : '') || '')
         });
@@ -745,7 +753,7 @@ const ManageClassesScreen = () => {
     const handleBulkUpdate = async () => {
         if (!editingGroup) return;
         const updates = Object.fromEntries(Object.entries(bulkUpdates).filter(([key, value]) => {
-            if (key === 'permiteUsuariosPrueba') return typeof value === 'boolean';
+            if (key === 'permiteUsuariosPrueba' || key === 'soloInscripcionAdmin') return typeof value === 'boolean';
             if (typeof value === 'string') return value.trim() !== '';
             if (Array.isArray(value)) return value.length > 0;
             return value != null;
@@ -1238,6 +1246,17 @@ const ManageClassesScreen = () => {
                                             onValueChange={(val) => handleFormChange('permiteUsuariosPrueba', val)}
                                         />
                                     </View>
+
+                                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, marginBottom: 4 }}>
+                                        <ThemedText style={[styles.inputLabel, { marginBottom: 0, flex: 1, paddingRight: 12 }]}>
+                                            ¿Solo inscripción por administrador?
+                                        </ThemedText>
+                                        <Switch
+                                            trackColor={{ true: gymColor || '#007bff' }}
+                                            value={formData.soloInscripcionAdmin === true}
+                                            onValueChange={(val) => handleFormChange('soloInscripcionAdmin', val)}
+                                        />
+                                    </View>
                                 </View>
 
                                 {/* Sección 2: Programación */}
@@ -1405,7 +1424,19 @@ const ManageClassesScreen = () => {
                                                         )}
                                                     </View>
                                                     <Text style={styles.rosterDni}>DNI {user.dni || '—'}</Text>
+                                                    <Text style={styles.rosterDni}>
+                                                        Tel: {user.numeroTelefono || 'Sin teléfono'}
+                                                    </Text>
                                                 </View>
+                                                {!!user.numeroTelefono && (
+                                                    <TouchableOpacity
+                                                        style={[styles.rosterIconBtn, { marginRight: 4 }]}
+                                                        onPress={() => Linking.openURL(`tel:${String(user.numeroTelefono).replace(/\s+/g, '')}`)}
+                                                        accessibilityLabel={`Llamar a ${user.nombre}`}
+                                                    >
+                                                        <Ionicons name="call" size={22} color="#2ecc71" />
+                                                    </TouchableOpacity>
+                                                )}
                                                 <TouchableOpacity
                                                     style={styles.rosterIconBtn}
                                                     onPress={() => handleRemoveUser(viewingClassRoster._id, user)}
@@ -1546,6 +1577,16 @@ const ManageClassesScreen = () => {
                                         trackColor={{ true: gymColor || '#007bff' }}
                                         value={bulkUpdates.permiteUsuariosPrueba !== false}
                                         onValueChange={(val) => setBulkUpdates(p => ({ ...p, permiteUsuariosPrueba: val }))}
+                                    />
+                                </View>
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4, marginBottom: 8 }}>
+                                    <ThemedText style={[styles.inputLabel, { marginBottom: 0, flex: 1, paddingRight: 12 }]}>
+                                        ¿Solo inscripción por administrador?
+                                    </ThemedText>
+                                    <Switch
+                                        trackColor={{ true: gymColor || '#007bff' }}
+                                        value={bulkUpdates.soloInscripcionAdmin === true}
+                                        onValueChange={(val) => setBulkUpdates(p => ({ ...p, soloInscripcionAdmin: val }))}
                                     />
                                 </View>
                                 {sucursales && sucursales.length > 0 && (

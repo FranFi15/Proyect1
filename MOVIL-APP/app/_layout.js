@@ -7,6 +7,7 @@ import { Platform, Alert, AppState, View, StyleSheet } from 'react-native';
 import GymLogoSpinner from '@/components/GymLogoSpinner';
 import notificationService from '../services/notificationService';
 import { getNotifications, isPushNotificationsAvailable } from '../services/expoNotificationsSafe';
+import { VIEW_GROUP } from '../utils/roleViews';
 import userService from '../services/userService';
 import ImportantNotificationModal from '../components/ImportantNotificationModal';
 import { Colors } from '@/constants/Colors';
@@ -83,7 +84,9 @@ function AppContent() {
         refreshUser, 
         sessionAlertVisible, 
         handleSessionExpiredConfirm,
-        gymColor } = useAuth();
+        gymColor,
+        activeView,
+        viewPrefLoaded } = useAuth();
     const segments = useSegments();
     const router = useRouter();
     const [modalVisible, setModalVisible] = useState(false);
@@ -145,27 +148,15 @@ function AppContent() {
                 router.replace('/(auth)/login');
             }
         } else {
-            const isAdmin = user.roles && user.roles.includes('admin');
-            const isProfessor = user.roles && user.roles.includes('profesor');
+            // Wait for the saved view preference so we don't flash the wrong tab group.
+            if (!viewPrefLoaded) return;
 
-            if (isAdmin) {
-                const inAdminTabs = segments[0] === '(admin-tabs)';
-                if (!inAdminTabs) {
-                    router.replace('/(admin-tabs)');
-                }
-            } else if (isProfessor) {
-                const inProfessorTabs = segments[0] === '(profesor-tabs)';
-                if (!inProfessorTabs) {
-                    router.replace('/(profesor-tabs)');
-                }
-            } else {
-                const inClientTabs = segments[0] === '(tabs)';
-                if (!inClientTabs) {
-                    router.replace('/(tabs)');
-                }
+            const targetGroup = VIEW_GROUP[activeView] || VIEW_GROUP.cliente;
+            if (segments[0] !== targetGroup) {
+                router.replace(`/${targetGroup}`);
             }
         }
-    }, [loading, user, clientId, segments, router, navigationState?.key]); 
+    }, [loading, user, clientId, segments, router, navigationState?.key, activeView, viewPrefLoaded]); 
 
     useEffect(() => {
         if (!isPushNotificationsAvailable() || !Notifications) return undefined;

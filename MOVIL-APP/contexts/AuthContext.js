@@ -1,10 +1,11 @@
-import React, { createContext, useState, useContext, useEffect, useCallback } from 'react';
+import React, { createContext, useState, useContext, useEffect, useCallback, useMemo } from 'react';
 import authService from '../services/authService';
 import notificationService from '../services/notificationService';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import apiClient from '../services/apiClient';
 import { useRouter } from 'expo-router'; 
 import { registerSessionExpiredHandler } from '../services/sessionEvent';
+import { getAvailableViews, resolveActiveView } from '../utils/roleViews';
 
 export const AuthContext = createContext();
 
@@ -17,7 +18,41 @@ export const AuthProvider = ({ children }) => {
     const [loading, setLoading] = useState(true);
 
     const [sessionAlertVisible, setSessionAlertVisible] = useState(false);
+    // Saved view preference per user: { userId, view }. Only trusted when userId matches the current user.
+    const [viewPref, setViewPref] = useState({ userId: null, view: null });
     const router = useRouter();
+
+    const userId = user?._id;
+
+    useEffect(() => {
+        if (!userId) return undefined;
+        let cancelled = false;
+        AsyncStorage.getItem(`activeView:${userId}`)
+            .catch(() => null)
+            .then((stored) => {
+                if (!cancelled) setViewPref({ userId, view: stored });
+            });
+        return () => { cancelled = true; };
+    }, [userId]);
+
+    const viewPrefLoaded = !userId || viewPref.userId === userId;
+    const preferredView = viewPref.userId === userId ? viewPref.view : null;
+
+    const activeView = useMemo(
+        () => (user ? resolveActiveView(user.roles, preferredView) : null),
+        [user, preferredView]
+    );
+    const availableViews = useMemo(() => getAvailableViews(user?.roles), [user?.roles]);
+
+    const setActiveView = useCallback(async (view) => {
+        if (!userId) return;
+        setViewPref({ userId, view });
+        try {
+            await AsyncStorage.setItem(`activeView:${userId}`, view);
+        } catch (e) {
+            console.log('No se pudo guardar la vista activa', e?.message || e);
+        }
+    }, [userId]);
 
     
     const refreshSessionToken = async (currentUser) => {
@@ -206,7 +241,7 @@ export const AuthProvider = ({ children }) => {
     };
 
     return (
-        <AuthContext.Provider value={{ user, clientId, gymName, gymLogo, gymColor, loading, login, logout, refreshUser, register, setGymContext, sessionAlertVisible, handleSessionExpiredConfirm}}>
+        <AuthContext.Provider value={{ user, clientId, gymName, gymLogo, gymColor, loading, login, logout, refreshUser, register, setGymContext, sessionAlertVisible, handleSessionExpiredConfirm, activeView, availableViews, setActiveView, viewPrefLoaded }}>
             {children}
         </AuthContext.Provider>
     );

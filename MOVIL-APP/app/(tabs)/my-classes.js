@@ -316,7 +316,14 @@ const MyClassesScreen = () => {
                 />
             );
         } else if (index === 0 && canUnenroll) {
-            footer = (
+            footer = item.soloInscripcionAdmin ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 4 }}>
+                    <Ionicons name="lock-closed-outline" size={15} color={Colors[colorScheme].icon} />
+                    <Text style={{ color: Colors[colorScheme].icon, fontWeight: '700', marginLeft: 6, fontSize: 13 }}>
+                        Gestión solo por administración
+                    </Text>
+                </View>
+            ) : (
                 <ClassCardAction
                     title="Anular Inscripción"
                     color="#e74c3c"

@@ -362,6 +362,15 @@ const CalendarScreen = () => {
             );
         } else if (isFinished) {
             footer = <Text style={styles.badgeFinished}>Finalizado</Text>;
+        } else if (item.soloInscripcionAdmin) {
+            footer = (
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 4 }}>
+                    <Ionicons name="lock-closed-outline" size={15} color={Colors[colorScheme].icon} />
+                    <Text style={{ color: Colors[colorScheme].icon, fontWeight: '700', marginLeft: 6, fontSize: 13 }}>
+                        {isEnrolled ? 'Gestión solo por administración' : 'Inscripción solo por administración'}
+                    </Text>
+                </View>
+            );
         } else if (isEnrolled) {
             footer = <ClassCardAction title="Anular Inscripción" onPress={() => handleUnenroll(item._id)} iconName="calendar-times" color="#e74c3c" />;
         } else if (isFull) {

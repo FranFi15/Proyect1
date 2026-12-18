@@ -360,8 +360,8 @@ const ManageClientsScreen = () => {
     const [sucursales, setSucursales] = useState([]);
     const [planData, setPlanData] = useState({ tipoClaseId: '', creditsToAdd: '0', isSubscription: false, autoRenewAmount: '8' });
     const [massEnrollFilters, setMassEnrollFilters] = useState({ tipoClaseId: '', diasDeSemana: [], fechaInicio: '', fechaFin: '' });
-    const [availableSlots, setAvailableSlots] = useState([]);
-    const [selectedSlot, setSelectedSlot] = useState(null);
+    const [availableSlotsByDay, setAvailableSlotsByDay] = useState({});
+    const [selectedSlotsByDay, setSelectedSlotsByDay] = useState({});
     const [isLoadingSlots, setIsLoadingSlots] = useState(false);
      
     const [datePickerConfig, setDatePickerConfig] = useState({
@@ -408,7 +408,7 @@ const ManageClientsScreen = () => {
                 apiClient.get('/caja/dashboard', { params: { from: today, to: today } }).catch(() => ({ data: null })),
             ]);
 
-            setUsers(usersResponse.data.filter(u => u && (u.roles.includes('cliente') || u.roles.includes('profesor'))));
+            setUsers(usersResponse.data.filter(u => u && Array.isArray(u.roles) && (u.roles.includes('cliente') || u.roles.includes('profesor') || u.roles.includes('admin'))));
             setClassTypes(classTypesResponse.data.tiposClase || []);
             setSubscriptionInfo(subInfoResponse.data);
             setPendingTransfers(transfersResponse.data || []);
@@ -465,8 +465,8 @@ const ManageClientsScreen = () => {
         setSelectedClient(client); 
         setPlanData({ tipoClaseId: '', creditsToAdd: '0', isSubscription: false, autoRenewAmount: '8' }); 
         setMassEnrollFilters({ tipoClaseId: '', diasDeSemana: [], fechaInicio: '', fechaFin: '' }); 
-        setAvailableSlots([]); 
-        setSelectedSlot(null);
+        setAvailableSlotsByDay({});
+        setSelectedSlotsByDay({});
         setPostponeDays('14');
         setPostponeTargetKey(null); 
         if (client.paseLibreDesde && client.paseLibreHasta) {
@@ -542,21 +542,30 @@ const ManageClientsScreen = () => {
         return { desde: membresiaData.desde, hasta: membresiaData.hasta };
     }, [membresiaData.desde, membresiaData.hasta]);
 
+    const selectedHorariosPorDia = useMemo(() => {
+        return (massEnrollFilters.diasDeSemana || [])
+            .filter((day) => selectedSlotsByDay[day])
+            .map((day) => ({
+                dia: day,
+                horaInicio: selectedSlotsByDay[day].horaInicio,
+                horaFin: selectedSlotsByDay[day].horaFin,
+                nombre: selectedSlotsByDay[day].nombre,
+            }));
+    }, [selectedSlotsByDay, massEnrollFilters.diasDeSemana]);
+
     const customSaleItemHorario = useMemo(() => {
-        if (!selectedSlot || !massEnrollFilters.tipoClaseId || !massEnrollFilters.fechaInicio) return null;
-        if (!massEnrollFilters.diasDeSemana?.length) return null;
+        if (selectedHorariosPorDia.length === 0 || !massEnrollFilters.tipoClaseId || !massEnrollFilters.fechaInicio) return null;
         return {
             tipoClaseId: massEnrollFilters.tipoClaseId,
-            diasDeSemana: massEnrollFilters.diasDeSemana,
+            diasDeSemana: selectedHorariosPorDia.map((h) => h.dia),
+            horariosPorDia: selectedHorariosPorDia.map(({ dia, horaInicio, horaFin }) => ({ dia, horaInicio, horaFin })),
             fechaInicio: massEnrollFilters.fechaInicio,
             fechaFin: massEnrollFilters.fechaFin || massEnrollFilters.fechaInicio,
-            horaInicio: selectedSlot.horaInicio,
-            horaFin: selectedSlot.horaFin,
-            name: selectedSlot.nombre
-                ? `Horario fijo ${selectedSlot.nombre} ${selectedSlot.horaInicio}`
-                : undefined,
+            horaInicio: selectedHorariosPorDia[0].horaInicio,
+            horaFin: selectedHorariosPorDia[0].horaFin,
+            name: `Horario fijo (${selectedHorariosPorDia.map((h) => `${h.dia.substring(0, 3)} ${h.horaInicio}`).join(', ')})`,
         };
-    }, [selectedSlot, massEnrollFilters]);
+    }, [selectedHorariosPorDia, massEnrollFilters]);
 
     const handleOpenEditModal = (client) => { const clientRoles = Array.isArray(client.roles) && client.roles.length > 0 ? client.roles : ['cliente']; setEditingClientData({ ...client, roles: clientRoles, ordenMedicaRequerida: client.ordenMedicaRequerida || false, ordenMedicaEntregada: client.ordenMedicaEntregada || false, todasLasSucursales: client.todasLasSucursales !== undefined ? client.todasLasSucursales : true, sucursales: (client.sucursales || []).map(s => typeof s === 'object' ? s._id : s) }); if (client.fechaNacimiento && isValid(parseISO(client.fechaNacimiento))) { const date = parseISO(client.fechaNacimiento); setEditingClientDay(format(date, 'dd')); setEditingClientMonth(format(date, 'MM')); setEditingClientYear(format(date, 'yyyy')); } else { setEditingClientDay(''); setEditingClientMonth(''); setEditingClientYear(''); } setShowEditFormModal(true); };
     const handleOpenAddModal = () => { setNewClientData({ nombre: '', apellido: '', email: '', contraseña: '', dni: '', fechaNacimiento: '', sexo: 'Otro', telefonoEmergencia: '', numeroTelefono: '', obraSocial: '', roles: ['cliente'], ordenMedicaRequerida: false, ordenMedicaEntregada: false, puedeGestionarEjercicios: false }); setNewClientDay(''); setNewClientMonth(''); setNewClientYear(''); setShowAddFormModal(true); };
@@ -656,15 +665,79 @@ const ManageClientsScreen = () => {
             setPostponeSubmitting(false);
         }
     };
-    const findAvailableSlots = async () => { const { tipoClaseId, diasDeSemana, fechaInicio, fechaFin } = massEnrollFilters; if (!tipoClaseId || diasDeSemana.length === 0 || !fechaInicio ) { setAlertInfo({ visible: true, title: 'Error', message: 'Completa todos los filtros para buscar horarios.', buttons: [{ text: 'OK', style: 'primary', onPress: () => setAlertInfo({ visible: false }) }] }); return; } setIsLoadingSlots(true); try { const params = { tipoClaseId, diasDeSemana: diasDeSemana.join(','), fechaInicio }; if (fechaFin) { params.fechaFin = fechaFin; } const response = await apiClient.get('/classes/available-slots', {params}); setAvailableSlots(response.data); if (response.data.length === 0) { setAlertInfo({ visible: true, title: 'Sin resultados', message: 'No se encontraron horarios disponibles para esa combinación.', buttons: [{ text: 'OK', style: 'primary', onPress: () => setAlertInfo({ visible: false }) }] }); } } catch (error) { setAlertInfo({ visible: true, title: 'Error', message: 'No se pudieron buscar los horarios.', buttons: [{ text: 'OK', style: 'primary', onPress: () => setAlertInfo({ visible: false }) }] }); } finally { setIsLoadingSlots(false); } };
-    const handleMassEnrollSubmit = async () => { if (!selectedClient || !selectedSlot) { setAlertInfo({ visible: true, title: 'Error', message: 'Selecciona un horario para inscribir.', buttons: [{ text: 'OK', style: 'primary', onPress: () => setAlertInfo({ visible: false }) }] }); return; } const { tipoClaseId, diasDeSemana, fechaInicio, fechaFin } = massEnrollFilters; const { horaInicio, horaFin } = selectedSlot; const payload = { tipoClaseId, diasDeSemana, fechaInicio, horaInicio, horaFin }; if (fechaFin) { payload.fechaFin = fechaFin; } setAlertInfo({ visible: true, title: "Confirmar Inscripción Masiva", message: `¿Inscribir a ${selectedClient.nombre} en este plan?`, buttons: [ { text: "Cancelar", style: "cancel", onPress: () => setAlertInfo({ visible: false }) }, { text: "Inscribir", style: "primary", onPress: async () => { setAlertInfo({ visible: false }); try { await apiClient.post(`/users/${selectedClient._id}/subscribe-to-plan`, payload); setAlertInfo({ visible: true, title: 'Éxito', message: 'El socio ha sido inscrito en el plan.', buttons: [{ text: 'OK', style: 'primary', onPress: () => setAlertInfo({ visible: false }) }] }); fetchAllData(); } catch (error) { setAlertInfo({ visible: true, title: 'Error', message: error.response?.data?.message || 'No se pudo procesar la inscripción.', buttons: [{ text: 'OK', style: 'primary', onPress: () => setAlertInfo({ visible: false }) }] }); } } } ] }); };
+    const findAvailableSlots = async () => {
+        const { tipoClaseId, diasDeSemana, fechaInicio, fechaFin } = massEnrollFilters;
+        if (!tipoClaseId || diasDeSemana.length === 0 || !fechaInicio) {
+            setAlertInfo({ visible: true, title: 'Error', message: 'Completa todos los filtros para buscar horarios.', buttons: [{ text: 'OK', style: 'primary', onPress: () => setAlertInfo({ visible: false }) }] });
+            return;
+        }
+        setIsLoadingSlots(true);
+        try {
+            const params = { tipoClaseId, diasDeSemana: diasDeSemana.join(','), fechaInicio, groupByDay: 'true' };
+            if (fechaFin) { params.fechaFin = fechaFin; }
+            const response = await apiClient.get('/classes/available-slots', { params });
+            const slotsByDay = response.data?.slotsByDay || {};
+            setAvailableSlotsByDay(slotsByDay);
+            setSelectedSlotsByDay({});
+            const totalSlots = Object.values(slotsByDay).reduce((sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0), 0);
+            if (totalSlots === 0) {
+                setAlertInfo({ visible: true, title: 'Sin resultados', message: 'No se encontraron horarios disponibles para esa combinación.', buttons: [{ text: 'OK', style: 'primary', onPress: () => setAlertInfo({ visible: false }) }] });
+            }
+        } catch (error) {
+            setAlertInfo({ visible: true, title: 'Error', message: 'No se pudieron buscar los horarios.', buttons: [{ text: 'OK', style: 'primary', onPress: () => setAlertInfo({ visible: false }) }] });
+        } finally {
+            setIsLoadingSlots(false);
+        }
+    };
+    const handleMassEnrollSubmit = async () => {
+        if (!selectedClient || selectedHorariosPorDia.length === 0) {
+            setAlertInfo({ visible: true, title: 'Error', message: 'Seleccioná al menos un horario para inscribir.', buttons: [{ text: 'OK', style: 'primary', onPress: () => setAlertInfo({ visible: false }) }] });
+            return;
+        }
+        const { tipoClaseId, fechaInicio, fechaFin } = massEnrollFilters;
+        const horariosPorDia = selectedHorariosPorDia.map(({ dia, horaInicio, horaFin }) => ({ dia, horaInicio, horaFin }));
+        const payload = {
+            tipoClaseId,
+            diasDeSemana: horariosPorDia.map((h) => h.dia),
+            horariosPorDia,
+            fechaInicio,
+            horaInicio: horariosPorDia[0].horaInicio,
+            horaFin: horariosPorDia[0].horaFin,
+        };
+        if (fechaFin) { payload.fechaFin = fechaFin; }
+        const summary = horariosPorDia.map((h) => `${h.dia} ${h.horaInicio}hs`).join(', ');
+        setAlertInfo({
+            visible: true,
+            title: "Confirmar Inscripción Masiva",
+            message: `¿Inscribir a ${selectedClient.nombre} en este plan?\n${summary}`,
+            buttons: [
+                { text: "Cancelar", style: "cancel", onPress: () => setAlertInfo({ visible: false }) },
+                {
+                    text: "Inscribir",
+                    style: "primary",
+                    onPress: async () => {
+                        setAlertInfo({ visible: false });
+                        try {
+                            await apiClient.post(`/users/${selectedClient._id}/subscribe-to-plan`, payload);
+                            setAlertInfo({ visible: true, title: 'Éxito', message: 'El socio ha sido inscrito en el plan.', buttons: [{ text: 'OK', style: 'primary', onPress: () => setAlertInfo({ visible: false }) }] });
+                            setSelectedSlotsByDay({});
+                            setAvailableSlotsByDay({});
+                            fetchAllData();
+                        } catch (error) {
+                            setAlertInfo({ visible: true, title: 'Error', message: error.response?.data?.message || 'No se pudo procesar la inscripción.', buttons: [{ text: 'OK', style: 'primary', onPress: () => setAlertInfo({ visible: false }) }] });
+                        }
+                    }
+                }
+            ]
+        });
+    };
     const handleDaySelection = (day) => { const currentDays = massEnrollFilters.diasDeSemana; const newDays = currentDays.includes(day) ? currentDays.filter(d => d !== day) : [...currentDays, day]; setMassEnrollFilters(prev => ({ ...prev, diasDeSemana: newDays })); };
     const handleNewClientChange = (name, value) => setNewClientData(prev => ({ ...prev, [name]: value }));
     const handleEditingClientChange = (name, value) => setEditingClientData(prev => ({ ...prev, [name]: value }));
     const handleUpdateClientSubmit = async () => { if (!editingClientData) return; const updatePayload = { nombre: editingClientData.nombre, apellido: editingClientData.apellido, email: editingClientData.email, dni: editingClientData.dni, sexo: editingClientData.sexo, fechaNacimiento: editingClientData.fechaNacimiento, numeroTelefono: editingClientData.numeroTelefono, telefonoEmergencia: editingClientData.telefonoEmergencia, obraSocial: editingClientData.obraSocial, roles: editingClientData.roles, direccion: editingClientData.direccion, ordenMedicaRequerida: editingClientData.ordenMedicaRequerida, ordenMedicaEntregada: editingClientData.ordenMedicaEntregada, puedeGestionarEjercicios: editingClientData.puedeGestionarEjercicios, todasLasSucursales: editingClientData.todasLasSucursales, sucursales: editingClientData.sucursales || [] }; try { await apiClient.put(`/users/${editingClientData._id}`, updatePayload); setAlertInfo({ visible: true, title: 'Éxito', message: 'Socio actualizado correctamente.' }); setShowEditFormModal(false); fetchAllData(); } catch (error) { setAlertInfo({ visible: true, title: 'Error', message: error.response?.data?.message || 'No se pudo actualizar al socio.' }); } };
     const handleToggleMedicalOrder = (user) => { const newStatus = !user.ordenMedicaEntregada; const actionText = newStatus ? "marcar como ENTREGADA" : "marcar como PENDIENTE"; setAlertInfo({ visible: true, title: `Confirmar Orden Médica`, message: `¿Estás seguro de que quieres ${actionText} la orden médica de ${user.nombre} ${user.apellido}?`, buttons: [ { text: "Cancelar", style: "cancel", onPress: () => setAlertInfo({ visible: false }) }, { text: "Confirmar", style: "primary", onPress: async () => { setAlertInfo({ visible: false }); try { await apiClient.put(`/users/${user._id}`, { ordenMedicaEntregada: newStatus }); setUsers(currentUsers => currentUsers.map(u => u._id === user._id ? { ...u, ordenMedicaEntregada: newStatus } : u)); setAlertInfo({ visible: true, title: 'Éxito', message: 'El estado de la orden médica ha sido actualizado.', buttons: [{ text: 'OK', style: 'primary', onPress: () => setAlertInfo({ visible: false }) }] }); } catch (error) { setAlertInfo({ visible: true, title: 'Error', message: error.response?.data?.message || 'No se pudo actualizar el estado.', buttons: [{ text: 'OK', style: 'primary', onPress: () => setAlertInfo({ visible: false }) }] }); } } } ] }); };
     
-    const getModalConfig = useMemo(() => { const classTypeOptions = [{ _id: '', nombre: 'Selecciona un tipo' }, ...classTypes]; const roleOptions = [{ _id: 'cliente', nombre: 'Cliente' }, { _id: 'profesor', nombre: 'Profesional' }, { _id: 'admin', nombre: 'Admin' }]; switch (activeModal) { case 'addRole': return { title: 'Seleccionar Rol', options: roleOptions, onSelect: (id) => handleNewClientChange('roles', [id]), selectedValue: newClientData.roles[0] }; case 'editRole': return { title: 'Seleccionar Rol', options: roleOptions, onSelect: (id) => handleEditingClientChange('roles', [id]), selectedValue: editingClientData?.roles[0] }; case 'creditsClassType': return { title: 'Seleccionar Tipo de Turno', options: classTypeOptions, onSelect: (id) => setPlanData(prev => ({ ...prev, tipoClaseId: id })), selectedValue: planData.tipoClaseId }; case 'massEnrollClassType': return { title: 'Seleccionar Tipo de Turno', options: classTypeOptions, onSelect: (id) => setMassEnrollFilters(prev => ({ ...prev, tipoClaseId: id, diasDeSemana: [] })), selectedValue: massEnrollFilters.tipoClaseId }; default: return null; } }, [activeModal, classTypes, newClientData.roles, editingClientData?.roles, planData.tipoClaseId, massEnrollFilters.tipoClaseId]);
+    const getModalConfig = useMemo(() => { const classTypeOptions = [{ _id: '', nombre: 'Selecciona un tipo' }, ...classTypes]; switch (activeModal) { case 'creditsClassType': return { title: 'Seleccionar Tipo de Turno', options: classTypeOptions, onSelect: (id) => setPlanData(prev => ({ ...prev, tipoClaseId: id })), selectedValue: planData.tipoClaseId }; case 'massEnrollClassType': return { title: 'Seleccionar Tipo de Turno', options: classTypeOptions, onSelect: (id) => setMassEnrollFilters(prev => ({ ...prev, tipoClaseId: id, diasDeSemana: [] })), selectedValue: massEnrollFilters.tipoClaseId }; default: return null; } }, [activeModal, classTypes, newClientData.roles, editingClientData?.roles, planData.tipoClaseId, massEnrollFilters.tipoClaseId]);
     const getDisplayName = (id, type) => { if (!id) return 'Seleccionar'; if (type === 'classType') return classTypes.find(t => t._id === id)?.nombre || 'Seleccionar'; if (type === 'role') return id.charAt(0).toUpperCase() + id.slice(1); return 'Seleccionar'; };
     
     // 🔥 FIX TECLADO 2: Mejorado buscador
@@ -1177,13 +1250,25 @@ const ManageClientsScreen = () => {
 
                                 <View style={[dynamicStyles.creditsCard, { marginTop: 12 }]}>
                                     <Text style={dynamicStyles.creditsCardTitle}>Rol</Text>
-                                    <Text style={dynamicStyles.creditsCardSub}>Tipo de cuenta del nuevo usuario.</Text>
+                                    <Text style={dynamicStyles.creditsCardSub}>Tipo de cuenta del nuevo usuario. Podés elegir más de uno.</Text>
 
-                                    <Text style={dynamicStyles.creditsLabel}>Seleccionar rol</Text>
-                                    <TouchableOpacity style={dynamicStyles.creditsSelect} onPress={() => setActiveModal('addRole')}>
-                                        <ThemedText style={dynamicStyles.filterButtonText}>{getDisplayName(newClientData.roles[0], 'role')}</ThemedText>
-                                        <Ionicons name="chevron-down" size={16} color={Colors[colorScheme].text} />
-                                    </TouchableOpacity>
+                                    <Text style={dynamicStyles.creditsLabel}>Seleccionar roles</Text>
+                                    <View style={dynamicStyles.roleChipRow}>
+                                        {ROLE_OPTIONS.map((opt) => {
+                                            const selected = (newClientData.roles || []).includes(opt.id);
+                                            return (
+                                                <TouchableOpacity
+                                                    key={`add_role_${opt.id}`}
+                                                    style={[dynamicStyles.roleChip, selected && dynamicStyles.roleChipSelected]}
+                                                    onPress={() => handleNewClientChange('roles', toggleRoleSelection(newClientData.roles, opt.id))}
+                                                    activeOpacity={0.8}
+                                                >
+                                                    <Ionicons name={selected ? 'checkmark-circle' : 'ellipse-outline'} size={16} color={selected ? '#fff' : Colors[colorScheme].icon} />
+                                                    <Text style={[dynamicStyles.roleChipText, selected && dynamicStyles.roleChipTextSelected]}>{opt.label}</Text>
+                                                </TouchableOpacity>
+                                            );
+                                        })}
+                                    </View>
                                 </View>
 
                                 <TouchableOpacity
@@ -1197,18 +1282,6 @@ const ManageClientsScreen = () => {
                             </ScrollView>
                         </View>
                     </KeyboardAwareSheet>
-                {activeModal === 'addRole' && getModalConfig && (
-                    <FilterModal
-                        embedded
-                        visible
-                        onClose={() => setActiveModal(null)}
-                        onSelect={(id) => { getModalConfig.onSelect(id); setActiveModal(null); }}
-                        title={getModalConfig.title}
-                        options={getModalConfig.options}
-                        selectedValue={getModalConfig.selectedValue}
-                        theme={{ colors: Colors[colorScheme], gymColor }}
-                    />
-                )}
                 <CustomAlert
                     inline
                     visible={alertInfo.visible}
@@ -1356,11 +1429,23 @@ const ManageClientsScreen = () => {
                                     <Text style={dynamicStyles.creditsCardTitle}>Acceso y permisos</Text>
                                     <Text style={dynamicStyles.creditsCardSub}>Rol, estado de cuenta y sucursales.</Text>
 
-                                    <Text style={dynamicStyles.creditsLabel}>Rol</Text>
-                                    <TouchableOpacity style={dynamicStyles.creditsSelect} onPress={() => setActiveModal('editRole')}>
-                                        <ThemedText style={dynamicStyles.filterButtonText}>{getDisplayName(editingClientData.roles[0], 'role')}</ThemedText>
-                                        <Ionicons name="chevron-down" size={16} color={Colors[colorScheme].text} />
-                                    </TouchableOpacity>
+                                    <Text style={dynamicStyles.creditsLabel}>Roles</Text>
+                                    <View style={dynamicStyles.roleChipRow}>
+                                        {ROLE_OPTIONS.map((opt) => {
+                                            const selected = (editingClientData.roles || []).includes(opt.id);
+                                            return (
+                                                <TouchableOpacity
+                                                    key={`edit_role_${opt.id}`}
+                                                    style={[dynamicStyles.roleChip, selected && dynamicStyles.roleChipSelected]}
+                                                    onPress={() => handleEditingClientChange('roles', toggleRoleSelection(editingClientData.roles, opt.id))}
+                                                    activeOpacity={0.8}
+                                                >
+                                                    <Ionicons name={selected ? 'checkmark-circle' : 'ellipse-outline'} size={16} color={selected ? '#fff' : Colors[colorScheme].icon} />
+                                                    <Text style={[dynamicStyles.roleChipText, selected && dynamicStyles.roleChipTextSelected]}>{opt.label}</Text>
+                                                </TouchableOpacity>
+                                            );
+                                        })}
+                                    </View>
 
                                     <View style={dynamicStyles.profileSwitchRow}>
                                         <View style={{ flex: 1, paddingRight: 12 }}>
@@ -1433,18 +1518,6 @@ const ManageClientsScreen = () => {
                         </View>
                     )}
                 </KeyboardAwareSheet>
-                {activeModal === 'editRole' && getModalConfig && (
-                    <FilterModal
-                        embedded
-                        visible
-                        onClose={() => setActiveModal(null)}
-                        onSelect={(id) => { getModalConfig.onSelect(id); setActiveModal(null); }}
-                        title={getModalConfig.title}
-                        options={getModalConfig.options}
-                        selectedValue={getModalConfig.selectedValue}
-                        theme={{ colors: Colors[colorScheme], gymColor }}
-                    />
-                )}
                 <CustomAlert
                     inline
                     visible={alertInfo.visible}
@@ -1779,44 +1852,71 @@ const ManageClientsScreen = () => {
                                         <Text style={dynamicStyles.creditsPrimaryBtnText}>{isLoadingSlots ? 'Buscando...' : 'Buscar horarios'}</Text>
                                     </TouchableOpacity>
 
-                                    {availableSlots.map((slot, index) => {
-                                        let teacherText = 'Sin profesor asignado';
-                                        let teacherIdForKey = 'sin-profe';
-
-                                        if (slot.profesores && slot.profesores.length > 0) {
-                                            teacherText = slot.profesores.map(p => p ? `${p.nombre} ${p.apellido || ''}`.trim() : '').join(', ');
-                                            teacherIdForKey = slot.profesores.map(p => p._id).join('_');
-                                        } else if (slot.profesor && slot.profesor.nombre) {
-                                            teacherText = `${slot.profesor.nombre} ${slot.profesor.apellido || ''}`.trim();
-                                            teacherIdForKey = slot.profesor._id;
-                                        }
-
-                                        const dataId = `${slot.nombre}-${slot.tipoClase?._id}-${slot.horaInicio}-${teacherIdForKey}`;
-                                        let isSelected = false;
-                                        if (selectedSlot) {
-                                            let selTeacherId = 'sin-profe';
-                                            if (selectedSlot.profesores?.length > 0) { selTeacherId = selectedSlot.profesores.map(p => p._id).join('_'); }
-                                            else if (selectedSlot.profesor?._id) { selTeacherId = selectedSlot.profesor._id; }
-                                            const selDataId = `${selectedSlot.nombre}-${selectedSlot.tipoClase?._id}-${selectedSlot.horaInicio}-${selTeacherId}`;
-                                            isSelected = dataId === selDataId;
-                                        }
-
+                                    {Object.keys(availableSlotsByDay).length > 0 && (massEnrollFilters.diasDeSemana || []).map((day) => {
+                                        const daySlots = availableSlotsByDay[day] || [];
+                                        const selectedForDay = selectedSlotsByDay[day] || null;
                                         return (
-                                            <TouchableOpacity
-                                                key={`slot_${index}_${dataId}`}
-                                                style={[dynamicStyles.slotItem, isSelected && dynamicStyles.slotItemSelected]}
-                                                onPress={() => setSelectedSlot(slot)}
-                                            >
-                                                <Text style={isSelected ? dynamicStyles.slotTextSelected : dynamicStyles.slotText}>
-                                                    {slot.nombre || 'Turno'} · {teacherText} · {slot.horaInicio}–{slot.horaFin}hs
+                                            <View key={`day_group_${day}`} style={{ marginTop: 12 }}>
+                                                <Text style={[dynamicStyles.creditsLabel, { marginBottom: 6 }]}>
+                                                    {day} {selectedForDay ? `· ${selectedForDay.horaInicio}–${selectedForDay.horaFin}hs` : ''}
                                                 </Text>
-                                            </TouchableOpacity>
+                                                {daySlots.length === 0 ? (
+                                                    <Text style={{ fontSize: 13, color: Colors[colorScheme].icon, fontStyle: 'italic', marginBottom: 4 }}>
+                                                        Sin turnos disponibles para {day}.
+                                                    </Text>
+                                                ) : (
+                                                    daySlots.map((slot, index) => {
+                                                        let teacherText = 'Sin profesor asignado';
+                                                        let teacherIdForKey = 'sin-profe';
+
+                                                        if (slot.profesores && slot.profesores.length > 0) {
+                                                            teacherText = slot.profesores.map(p => p ? `${p.nombre} ${p.apellido || ''}`.trim() : '').join(', ');
+                                                            teacherIdForKey = slot.profesores.map(p => p._id).join('_');
+                                                        } else if (slot.profesor && slot.profesor.nombre) {
+                                                            teacherText = `${slot.profesor.nombre} ${slot.profesor.apellido || ''}`.trim();
+                                                            teacherIdForKey = slot.profesor._id;
+                                                        }
+
+                                                        const dataId = `${day}-${slot.nombre}-${slot.tipoClase?._id}-${slot.horaInicio}-${teacherIdForKey}`;
+                                                        let isSelected = false;
+                                                        if (selectedForDay) {
+                                                            let selTeacherId = 'sin-profe';
+                                                            if (selectedForDay.profesores?.length > 0) { selTeacherId = selectedForDay.profesores.map(p => p._id).join('_'); }
+                                                            else if (selectedForDay.profesor?._id) { selTeacherId = selectedForDay.profesor._id; }
+                                                            const selDataId = `${day}-${selectedForDay.nombre}-${selectedForDay.tipoClase?._id}-${selectedForDay.horaInicio}-${selTeacherId}`;
+                                                            isSelected = dataId === selDataId;
+                                                        }
+
+                                                        return (
+                                                            <TouchableOpacity
+                                                                key={`slot_${day}_${index}_${dataId}`}
+                                                                style={[dynamicStyles.slotItem, isSelected && dynamicStyles.slotItemSelected]}
+                                                                onPress={() => {
+                                                                    setSelectedSlotsByDay((prev) => {
+                                                                        const next = { ...prev };
+                                                                        if (isSelected) {
+                                                                            delete next[day];
+                                                                        } else {
+                                                                            next[day] = slot;
+                                                                        }
+                                                                        return next;
+                                                                    });
+                                                                }}
+                                                            >
+                                                                <Text style={isSelected ? dynamicStyles.slotTextSelected : dynamicStyles.slotText}>
+                                                                    {slot.nombre || 'Turno'} · {teacherText} · {slot.horaInicio}–{slot.horaFin}hs
+                                                                </Text>
+                                                            </TouchableOpacity>
+                                                        );
+                                                    })
+                                                )}
+                                            </View>
                                         );
                                     })}
 
-                                    {selectedSlot && (
+                                    {customSaleItemHorario && (
                                         <CreditsPlanSaleBlock
-                                            key={`sale-horario-${selectedClient?._id}-${selectedSlot.horaInicio}`}
+                                            key={`sale-horario-${selectedClient?._id}-${selectedHorariosPorDia.map(h => `${h.dia}-${h.horaInicio}`).join('_')}`}
                                             kind="horario_fijo"
                                             clientId={selectedClient?._id}
                                             packages={[]}
@@ -1829,13 +1929,13 @@ const ManageClientsScreen = () => {
                                             onAlert={showCreditsAlert}
                                             onSuccess={() => {
                                                 fetchAllData();
-                                                setSelectedSlot(null);
-                                                setAvailableSlots([]);
+                                                setSelectedSlotsByDay({});
+                                                setAvailableSlotsByDay({});
                                             }}
                                         />
                                     )}
 
-                                    {availableSlots.length > 0 && (
+                                    {selectedHorariosPorDia.length > 0 && (
                                         <TouchableOpacity
                                             style={[dynamicStyles.creditsPrimaryBtn, { backgroundColor: gymColor || '#1a5276', marginTop: 16 }]}
                                             onPress={handleMassEnrollSubmit}
@@ -2046,6 +2146,22 @@ const ManageClientsScreen = () => {
         </ThemedView>
     );
 }
+
+// Roles a user can hold. A user may combine several (e.g. admin + profesor).
+const ROLE_OPTIONS = [
+    { id: 'cliente', label: 'Cliente' },
+    { id: 'profesor', label: 'Profesional' },
+    { id: 'admin', label: 'Admin' },
+];
+
+// Toggle a role in the list; never allow an empty role list (a user needs at least one role).
+const toggleRoleSelection = (current, role) => {
+    const list = Array.isArray(current) ? current : [];
+    if (list.includes(role)) {
+        return list.length > 1 ? list.filter((r) => r !== role) : list;
+    }
+    return [...list, role];
+};
 
 const getStyles = (colorScheme, gymColor) => StyleSheet.create({
     
@@ -2258,6 +2374,15 @@ const getStyles = (colorScheme, gymColor) => StyleSheet.create({
         backgroundColor: Colors[colorScheme].background,
     },
     dayChipSelected: { backgroundColor: gymColor || '#1a5276', borderColor: gymColor || '#1a5276' },
+    roleChipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
+    roleChip: {
+        flexDirection: 'row', alignItems: 'center', gap: 6,
+        paddingVertical: 8, paddingHorizontal: 12, borderRadius: 20,
+        borderWidth: 1, borderColor: Colors[colorScheme].icon,
+    },
+    roleChipSelected: { backgroundColor: gymColor || '#1a5276', borderColor: gymColor || '#1a5276' },
+    roleChipText: { fontSize: 13, fontWeight: '600', color: Colors[colorScheme].text },
+    roleChipTextSelected: { color: '#fff' },
     dayChipText: { fontSize: 12, fontWeight: '600', color: Colors[colorScheme].text },
     dayChipTextSelected: { color: '#FFFFFF', fontWeight: '700' },
     slotItem: {

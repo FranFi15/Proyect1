@@ -1,12 +1,10 @@
 import { Redirect } from 'expo-router';
 import { useAuth } from '../contexts/AuthContext';
+import { VIEW_GROUP } from '../utils/roleViews';
 
 export default function PaymentResult() {
-    const { user } = useAuth();
-    const isAdmin = user?.roles?.includes('admin');
-    const isProfessor = user?.roles?.includes('profesor');
+    const { activeView } = useAuth();
+    const group = VIEW_GROUP[activeView] || VIEW_GROUP.cliente;
 
-    if (isAdmin) return <Redirect href="/(admin-tabs)/profile" />;
-    if (isProfessor) return <Redirect href="/(profesor-tabs)/profile" />;
-    return <Redirect href="/(tabs)/profile" />;
+    return <Redirect href={`/${group}/profile`} />;
 }
