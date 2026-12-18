@@ -1495,7 +1495,7 @@ const getAvailableSlotsForPlan = asyncHandler(async (req, res) => {
                 $gte: new Date(`${fechaInicio}T00:00:00Z`),
                 $lte: new Date(`${fechaFin}T23:59:59Z`),
             },
-            estado: 'activa',
+            estado: { $in: ['activa', 'llena'] },
         })
             .populate('tipoClase')
             .populate('profesores', 'nombre apellido')
@@ -1503,16 +1503,20 @@ const getAvailableSlotsForPlan = asyncHandler(async (req, res) => {
             .lean();
 
         const slotsByDay = {};
-        const seenByDay = {};
+        const slotMapByDay = {};
+        const fullKeysByDay = {};
         for (const day of diasArray) {
             slotsByDay[day] = [];
-            seenByDay[day] = new Set();
+            slotMapByDay[day] = new Map();
+            fullKeysByDay[day] = new Set();
         }
 
         for (const cls of classes) {
             const clsDays = Array.isArray(cls.diaDeSemana) && cls.diaDeSemana.length > 0
                 ? cls.diaDeSemana
                 : (cls.fecha ? [dayNames[new Date(cls.fecha).getUTCDay()]] : []);
+
+            const isFull = cls.estado === 'llena' || (cls.usuariosInscritos?.length || 0) >= (cls.capacidad || 0);
 
             for (const day of clsDays) {
                 if (!slotsByDay[day]) continue;
@@ -1521,22 +1525,29 @@ const getAvailableSlotsForPlan = asyncHandler(async (req, res) => {
                     .sort()
                     .join('_');
                 const key = `${cls.nombre || ''}|${cls.horaInicio || ''}|${cls.horaFin || ''}|${profIds}`;
-                if (seenByDay[day].has(key)) continue;
-                seenByDay[day].add(key);
-                slotsByDay[day].push({
-                    dia: day,
-                    nombre: cls.nombre,
-                    horaInicio: cls.horaInicio,
-                    horaFin: cls.horaFin,
-                    tipoClase: cls.tipoClase,
-                    profesores: cls.profesores || [],
-                    profesor: cls.profesor || null,
-                });
+                if (isFull) {
+                    fullKeysByDay[day].add(key);
+                    continue;
+                }
+                if (!slotMapByDay[day].has(key)) {
+                    slotMapByDay[day].set(key, {
+                        dia: day,
+                        nombre: cls.nombre,
+                        horaInicio: cls.horaInicio,
+                        horaFin: cls.horaFin,
+                        tipoClase: cls.tipoClase,
+                        profesores: cls.profesores || [],
+                        profesor: cls.profesor || null,
+                    });
+                }
             }
         }
 
         for (const day of diasArray) {
-            slotsByDay[day].sort((a, b) => (a.horaInicio || '').localeCompare(b.horaInicio || ''));
+            slotsByDay[day] = Array.from(slotMapByDay[day].entries())
+                .filter(([key]) => !fullKeysByDay[day].has(key))
+                .map(([, slot]) => slot)
+                .sort((a, b) => (a.horaInicio || '').localeCompare(b.horaInicio || ''));
         }
 
         return res.status(200).json({ slotsByDay });
