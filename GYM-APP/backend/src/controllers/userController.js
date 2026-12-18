@@ -260,7 +260,8 @@ const updateUserProfileByAdmin = asyncHandler(async (req, res) => {
 
         if (req.body.roles && Array.isArray(req.body.roles)) {
             const validRoles = ['cliente', 'admin', 'profesor'];
-            const newRoles = req.body.roles.filter(role => validRoles.includes(role));
+            // Users can hold several roles (e.g. admin + profesor); drop invalid and duplicate values.
+            const newRoles = [...new Set(req.body.roles.filter(role => validRoles.includes(role)))];
             if (newRoles.length > 0) { 
                 user.roles = newRoles;
                 isNowClient = user.roles.includes('cliente');

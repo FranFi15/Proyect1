@@ -104,8 +104,9 @@ const registerUser = asyncHandler(async (req, res) => {
         existing.sucursales = sucursales || existing.sucursales || [];
         existing.isTrialOnly = false;
         existing.isActive = true;
+        // Add the cliente role without dropping any staff role the user already holds.
         if (!existing.roles?.includes('cliente')) {
-            existing.roles = ['cliente'];
+            existing.roles = [...new Set([...(existing.roles || []), 'cliente'])];
         }
 
         const courtesyNotificationData = await applyCourtesyCredit(existing, Settings);
